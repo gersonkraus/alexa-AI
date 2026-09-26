@@ -2,7 +2,6 @@
   "interactionModel": {
     "languageModel": {
       "invocationName": "assistente ia",
-      "modelConfiguration": {"fallbackIntentSensitivity": {"level": "LOW"}},
       "intents": [
         {"name": "AMAZON.CancelIntent", "samples": []},
         {"name": "AMAZON.HelpIntent", "samples": []},
@@ -25,7 +24,13 @@
           "onde {question}", "por que {question}", "como {question}", "explique {question}",
           "pesquise {question}", "pesquise na internet {question}", "procure {question}",
           "qual é a notícia sobre {question}", "o que aconteceu com {question}",
-          "me conte mais sobre {question}", "e sobre {question}", "também {question}"
+          "me conte mais sobre {question}", "e sobre {question}", "também {question}",
+          "e {question}", "ele {question}", "ela {question}", "e ele {question}", "e ela {question}",
+          "quem {question}", "qual foi {question}", "quais {question}",
+          "quanto {question}", "quantos {question}", "quantas {question}",
+          "em que {question}", "a que {question}", "de que {question}",
+          "com quem {question}", "para quem {question}", "de onde {question}",
+          "quanto tempo {question}", "há quanto tempo {question}"
         ]}
       ],
       "types": []

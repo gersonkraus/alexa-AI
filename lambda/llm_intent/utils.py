@@ -68,7 +68,7 @@ def search_instructions(now, timezone, context):
             f"Se a pergunta mencionar \"amanhã\", a data é {tomorrow} — use esse valor exato, não calcule por conta própria. "
             "Use somente fatos escritos nas fontes abaixo e não acrescente detalhes que não estejam nelas, "
             "nem mesmo para completar uma frase. Não transforme evento futuro em acontecimento passado. "
-            "Para notícias, dê no máximo três, do Brasil de preferência, com uma frase curta de até 20 palavras para cada, "
+            "Para notícias, dê no máximo três, do Brasil de preferência, com uma única frase curta para cada, "
             "em fala corrida e sem numerar. Não repita a data nem cite o veículo em cada notícia; se precisar situar, "
             "diga uma vez no começo, por exemplo: \"As principais de hoje são...\". "
             "Não cite URLs nem diga que recebeu fontes. Se as fontes não confirmarem a resposta, diga isso claramente.\n\n"

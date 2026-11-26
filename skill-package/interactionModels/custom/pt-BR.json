@@ -72,56 +72,50 @@
             "quem é {question}",
             "quem foi {question}",
             "qual é {question}",
-            "quando {question}",
-            "onde {question}",
-            "por que {question}",
-            "como {question}",
             "explique {question}",
-            "pesquise {question}",
-            "pesquise na internet {question}",
-            "procure {question}",
             "qual é a notícia sobre {question}",
             "o que aconteceu com {question}",
             "me conte mais sobre {question}",
-            "e sobre {question}",
-            "também {question}",
-            "e {question}",
-            "ele {question}",
-            "ela {question}",
-            "e ele {question}",
-            "e ela {question}",
-            "quem {question}",
-            "qual foi {question}",
-            "quais {question}",
-            "quanto {question}",
-            "quantos {question}",
-            "quantas {question}",
-            "em que {question}",
-            "a que {question}",
-            "de que {question}",
-            "com quem {question}",
-            "para quem {question}",
-            "de onde {question}",
-            "quanto tempo {question}",
-            "há quanto tempo {question}"
+            "e sobre {question}"
           ]
         },
         {
-          "name": "FollowUpIntent",
           "slots": [
             {
               "name": "texto",
               "type": "CatchAll"
             }
           ],
+          "name": "FollowUpIntent",
           "samples": [
             "{texto}"
+          ]
+        },
+        {
+          "name": "SearchIntent",
+          "slots": [
+            {
+              "name": "question",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pesquise {question}",
+            "pesquise sobre {question}",
+            "pesquise na internet {question}",
+            "pesquise na internet sobre {question}",
+            "procure {question}",
+            "procure sobre {question}",
+            "busque {question}",
+            "busque sobre {question}",
+            "pesquisa {question}",
+            "pesquisa sobre {question}",
+            "faça uma pesquisa sobre {question}"
           ]
         }
       ],
       "types": [
         {
-          "name": "CatchAll",
           "values": [
             {
               "name": {
@@ -203,7 +197,8 @@
                 "value": "quanto pesa um elefante"
               }
             }
-          ]
+          ],
+          "name": "CatchAll"
         }
       ],
       "invocationName": "assistente ia"

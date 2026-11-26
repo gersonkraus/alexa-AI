@@ -170,7 +170,7 @@ class LaunchHandler(AbstractRequestHandler):
 
 class QuestionHandler(AbstractRequestHandler):
     def can_handle(self, handler_input):
-        return ask_utils.is_intent_name("QuestionIntent")(handler_input) or ask_utils.is_intent_name("FollowUpIntent")(handler_input)
+        return any(ask_utils.is_intent_name(name)(handler_input) for name in ("QuestionIntent", "FollowUpIntent", "SearchIntent"))
 
     def handle(self, handler_input):
         request = handler_input.request_envelope.request
@@ -179,6 +179,11 @@ class QuestionHandler(AbstractRequestHandler):
         text = getattr(slot, "value", None) if slot else None
         if not text:
             return respond(handler_input, "Não captei a pergunta. Pode repetir?")
+        if ask_utils.is_intent_name("SearchIntent")(handler_input):
+            # A Alexa corta o "pesquise" como frase-gatilho e só entrega o assunto.
+            # Devolvemos o verbo ao texto para que a política de busca (aqui ou no
+            # gateway, que só recebe o texto) reconheça o pedido explícito de pesquisa.
+            text = f"pesquise {text}"
         # Preenche o silêncio da busca + LLM, que juntos podem se aproximar dos 8
         # segundos que a Alexa tolera. Isso não estende esse limite, só melhora a
         # percepção de resposta enquanto ele ainda não estourou. Com gateway ou

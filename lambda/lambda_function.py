@@ -185,7 +185,14 @@ class QuestionHandler(AbstractRequestHandler):
         text = getattr(slot, "value", None) if slot else None
         if not text:
             return respond(handler_input, "Não captei a pergunta. Pode repetir?")
-        if ask_utils.is_intent_name("SearchIntent")(handler_input):
+        if ask_utils.is_intent_name("QuestionIntent")(handler_input):
+            # A Alexa corta a frase-gatilho ("quem foi", "o que é", "me fale
+            # sobre") e entrega só o assunto. Sozinho, "o zumbi dos palmares"
+            # parecia continuação da conversa anterior (sobre um jogo) e o modelo
+            # respondeu sobre a "data do jogo". Todos os gatilhos pedem
+            # informação sobre o assunto, então devolvemos esse sentido.
+            text = f"me fale sobre {text}"
+        elif ask_utils.is_intent_name("SearchIntent")(handler_input):
             # A Alexa corta o "pesquise" como frase-gatilho e só entrega o assunto.
             # Devolvemos o verbo ao texto para que a política de busca (aqui ou no
             # gateway, que só recebe o texto) reconheça o pedido explícito de pesquisa.

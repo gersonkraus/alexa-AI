@@ -399,3 +399,25 @@ def test_follow_up_question_searches_with_previous_subject():
             resp = client.post("/v1/chat", json={"conversation_id": "conv-follow-1", "message": message}, headers=GATEWAY_HEADERS)
             assert resp.status_code == 200, resp.text
     assert searched == ["qual foi o resultado do último jogo do flamengo"] * 2
+
+def test_chat_history_ignores_messages_older_than_window():
+    import time as _time
+    with closing_conn() as conn:
+        old = _time.time() - gateway_app.HISTORY_WINDOW_SECONDS - 60
+        conn.executemany("insert into messages values (?, ?, ?, ?)", [
+            ("conv-window-1", "user", "pergunta antiga", old), ("conv-window-1", "assistant", "resposta antiga errada", old + 0.001)])
+        conn.commit()
+    captured = []
+
+    async def fake_post(self, url, headers=None, json=None):
+        captured.append(json)
+        return _mock_response({"message": {"role": "assistant", "content": "resposta nova"}})
+
+    with patch.object(gateway_app, "ENCRYPTION_KEY", ""), patch.dict(os.environ, {"LLM_API_KEY": "ollama-key"}), \
+         patch("httpx.AsyncClient.post", new=fake_post):
+        client.post("/v1/chat", json={"conversation_id": "conv-window-1", "message": "me fale sobre a lua"}, headers=GATEWAY_HEADERS)
+    contents = [m["content"] for m in captured[0]["messages"]]
+    assert "resposta antiga errada" not in contents and "pergunta antiga" not in contents
+
+def closing_conn():
+    return gateway_app.closing(gateway_app.connect())

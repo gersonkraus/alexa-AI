@@ -361,6 +361,11 @@ def _merge_results(first, second, limit=4):
 # A Lambda desiste do gateway em request_timeout_seconds (4 s no config.json).
 # Novas tentativas por limite de uso só acontecem se ainda couberem nesse tempo.
 REQUEST_BUDGET_SECONDS = float(os.getenv("REQUEST_BUDGET_SECONDS", "3.6"))
+# Só mensagens desta janela vão como histórico para o modelo. Sem limite, uma
+# resposta errada de dias atrás (ex.: "Zumbi dos Palmares é ficção") continuava
+# no contexto e era repetida, e assuntos velhos misturavam com perguntas novas.
+# As mensagens continuam guardadas no banco; só não são enviadas ao modelo.
+HISTORY_WINDOW_SECONDS = float(os.getenv("HISTORY_WINDOW_MINUTES", "30")) * 60
 MAX_RATE_LIMIT_WAIT_SECONDS = 1.0
 
 
@@ -542,8 +547,9 @@ async def chat(payload: ChatRequest, x_gateway_token: str | None = Header(defaul
 
     with closing(connect()) as conn:
         rows = conn.execute(
-            "select role, content, created from messages where conversation_id=? order by created desc limit ?",
-            (payload.conversation_id, settings["max_messages"]),
+            "select role, content, created from messages where conversation_id=? and created >= ? "
+            "order by created desc limit ?",
+            (payload.conversation_id, time.time() - HISTORY_WINDOW_SECONDS, settings["max_messages"]),
         ).fetchall()
     history = [{"role": role, "content": content} for role, content, _ in reversed(rows)]
     messages = history + [{"role": "user", "content": payload.message}]

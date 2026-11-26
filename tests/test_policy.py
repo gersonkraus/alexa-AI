@@ -24,3 +24,19 @@ def test_biographical_follow_up_does_not_require_search():
 def test_weather_and_news_require_search():
     assert needs_web_search("Qual a previsão do tempo para Palhoça amanhã?")
     assert needs_web_search("Pesquise as principais notícias de tecnologia de hoje")
+
+
+def test_search_query_strips_command_and_keeps_accents():
+    from llm_intent.policy import search_query
+    assert search_query("pesquise sobre o preço do café") == "o preço do café"
+    assert search_query("Faça uma pesquisa na internet sobre a eleição") == "a eleição"
+    assert search_query("procure o resultado do jogo") == "o resultado do jogo"
+    assert search_query("pesquisador famoso") == "pesquisador famoso"
+    assert search_query("qual a capital da frança") == "qual a capital da frança"
+
+
+def test_is_news_query():
+    from llm_intent.policy import is_news_query
+    assert is_news_query("as notícias de hoje")
+    assert is_news_query("novidades sobre o iPhone")
+    assert not is_news_query("o preço do dólar")

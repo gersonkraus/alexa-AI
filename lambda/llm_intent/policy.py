@@ -72,3 +72,29 @@ def has_current_claim(response: str) -> bool:
     return bool(re.search(r"\b20\d{2}\b", response or "")) or any(
         x in normalize(response) for x in ("atualmente", "hoje", "agora", "presidente atual")
     ) and year >= 2024
+
+
+SEARCH_COMMAND = re.compile(
+    r"^(faca uma pesquisa|pesquise|pesquisa|procure|busque)( na internet| na web)?( sobre| por)?\s+"
+)
+NEWS_WORDS = re.compile(r"\b(noticia|noticias|novidade|novidades|manchete|manchetes)\b")
+
+
+def search_query(text: str) -> str:
+    """Tira o comando ("pesquise sobre", "procure"...) da consulta enviada ao buscador.
+
+    O comando só serve para a política decidir que é preciso buscar; mandado
+    junto, ele polui a consulta. Compara sem acentos, mas devolve o texto
+    original, com acentos, que o buscador entende melhor.
+    """
+    original = " ".join((text or "").split())
+    match = SEARCH_COMMAND.match(normalize(original))
+    # normalize() só remove acentos e muda caixa: o tamanho do texto é o mesmo,
+    # então o corte feito na versão normalizada vale para a original.
+    return original[match.end():].strip() if match else original
+
+
+def is_news_query(text: str) -> bool:
+    """Pedidos de notícias usam a busca de notícias, que traz matérias datadas
+    em vez de páginas de capa com manchetes do mundo inteiro misturadas."""
+    return bool(NEWS_WORDS.search(normalize(text)))

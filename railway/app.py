@@ -16,7 +16,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from policy import needs_web_search
+from policy import is_news_query, needs_web_search, search_query
 from providers import get_provider
 
 logger = logging.getLogger("gateway")
@@ -201,9 +201,11 @@ def search_instructions(now, timezone, context):
     tomorrow = (now + timedelta(days=1)).strftime("%d/%m/%Y")
     return (f"Data e hora de referência: {now.strftime('%d/%m/%Y %H:%M')}, fuso {timezone}. Hoje é {today}. "
             f"Se a pergunta mencionar \"amanhã\", a data é {tomorrow} — use esse valor exato, não calcule por conta própria. "
-            "Use somente fatos confirmados pelas fontes abaixo. Não transforme evento futuro em acontecimento passado. "
-            "Para notícias, escolha no máximo três itens distintos, priorize o Brasil, confirme que cada um corresponde à data pedida "
-            "e fale em frases corridas, sem numerar. "
+            "Use somente fatos escritos nas fontes abaixo e não acrescente detalhes que não estejam nelas, "
+            "nem mesmo para completar uma frase. Não transforme evento futuro em acontecimento passado. "
+            "Para notícias, dê no máximo três, do Brasil de preferência, com uma frase curta de até 20 palavras para cada, "
+            "em fala corrida e sem numerar. Não repita a data nem cite o veículo em cada notícia; se precisar situar, "
+            "diga uma vez no começo, por exemplo: \"As principais de hoje são...\". "
             "Não cite URLs nem diga que recebeu fontes. Se as fontes não confirmarem a resposta, diga isso claramente.\n\n"
             f"{context}")
 
@@ -215,12 +217,21 @@ def reference_time_now():
 async def run_web_search(settings, query):
     search_url = settings.get("web_search_url") or ""
     search_key = encrypted_web_search_key()
+    query = search_query(query)
     if not search_url or not search_key or not query:
         return []
+    news = is_news_query(query)
+    if news and settings.get("web_search_country", "").upper() == "BR" and "brasil" not in query.lower():
+        query = f"{query} Brasil"
     body = {"query": query, "max_results": 4}
     for setting, field in (("web_search_model", "model"), ("web_search_country", "country"), ("web_search_language", "language")):
         if settings.get(setting):
             body[field] = settings[setting]
+    # "search_type" é campo do 9router; só faz sentido quando há um provedor
+    # escolhido ("model"), porque a API do Ollama não conhece esse campo.
+    if news and settings.get("web_search_model"):
+        body["search_type"] = "news"
+    logger.info("web search query=%s news=%s", query, news)
     try:
         async with httpx.AsyncClient(timeout=settings["timeout_seconds"]) as client:
             response = await client.post(search_url, headers={"Authorization": f"Bearer {search_key}"}, json=body)

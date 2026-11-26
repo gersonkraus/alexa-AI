@@ -66,9 +66,11 @@ def search_instructions(now, timezone, context):
     tomorrow = (now + timedelta(days=1)).strftime("%d/%m/%Y")
     return (f"Data e hora de referência: {now.strftime('%d/%m/%Y %H:%M')}, fuso {timezone}. Hoje é {today}. "
             f"Se a pergunta mencionar \"amanhã\", a data é {tomorrow} — use esse valor exato, não calcule por conta própria. "
-            "Use somente fatos confirmados pelas fontes abaixo. Não transforme evento futuro em acontecimento passado. "
-            "Para notícias, escolha no máximo três itens distintos, priorize o Brasil, confirme que cada um corresponde à data pedida "
-            "e fale em frases corridas, sem numerar. "
+            "Use somente fatos escritos nas fontes abaixo e não acrescente detalhes que não estejam nelas, "
+            "nem mesmo para completar uma frase. Não transforme evento futuro em acontecimento passado. "
+            "Para notícias, dê no máximo três, do Brasil de preferência, com uma frase curta de até 20 palavras para cada, "
+            "em fala corrida e sem numerar. Não repita a data nem cite o veículo em cada notícia; se precisar situar, "
+            "diga uma vez no começo, por exemplo: \"As principais de hoje são...\". "
             "Não cite URLs nem diga que recebeu fontes. Se as fontes não confirmarem a resposta, diga isso claramente.\n\n"
             f"{context}")
 

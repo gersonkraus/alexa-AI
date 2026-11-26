@@ -10,7 +10,7 @@ from ask_sdk_core.skill_builder import SkillBuilder
 from ask_sdk_model.ui import SimpleCard
 from llm_intent.directives import send_progressive_response
 from llm_intent.llm_client import LLMClient, UpstreamError
-from llm_intent.policy import needs_web_search
+from llm_intent.policy import needs_web_search, search_query
 from llm_intent.utils import CannedResponse, format_search_results, load_config, safe_speech, search_instructions
 
 logger = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ def _answer_via_policy(handler_input, query, force_search):
     should_search = force_search or needs_web_search(query)
     prompt = query
     if should_search:
-        context = format_search_results(CLIENT.web_search(query), MAX_SEARCH_CHARS)
+        context = format_search_results(CLIENT.web_search(search_query(query)), MAX_SEARCH_CHARS)
         if not context:
             # Do not let stale model knowledge answer a request explicitly/currently requiring search.
             logger.warning("required search unavailable query=%s", query)

@@ -201,3 +201,39 @@ def test_web_search_sends_model_only_when_configured():
                                                 "web_search_country": "BR", "web_search_language": "pt-br"}, "q"))
     assert calls[0] == {"query": "q", "max_results": 4}
     assert calls[1] == {"query": "q", "max_results": 4, "model": "brave-search", "country": "BR", "language": "pt-br"}
+
+def _capture_search_bodies(settings, queries):
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self): pass
+        def json(self): return {"results": []}
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, headers=None, json=None):
+            calls.append(json)
+            return FakeResponse()
+
+    import asyncio
+    with patch("app.encrypted_web_search_key", return_value="k"), patch("app.httpx.AsyncClient", FakeClient):
+        for query in queries:
+            asyncio.run(gateway_app.run_web_search(settings, query))
+    return calls
+
+def test_web_search_strips_search_command_and_uses_news_search():
+    settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1,
+                "web_search_model": "brave-search", "web_search_country": "BR", "web_search_language": "pt-br"}
+    calls = _capture_search_bodies(settings, ["pesquise sobre o preço do café", "pesquise as notícias de hoje",
+                                              "pesquise notícias do Brasil"])
+    assert calls[0]["query"] == "o preço do café" and "search_type" not in calls[0]
+    assert calls[1]["query"] == "as notícias de hoje Brasil" and calls[1]["search_type"] == "news"
+    assert calls[2]["query"] == "notícias do Brasil"
+
+def test_web_search_without_provider_model_never_sends_search_type():
+    # API do Ollama: não conhece "search_type" nem precisa do "Brasil" extra.
+    settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1}
+    calls = _capture_search_bodies(settings, ["pesquise as notícias de hoje"])
+    assert calls[0] == {"query": "as notícias de hoje", "max_results": 4}

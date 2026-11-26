@@ -251,7 +251,12 @@ def test_result_query_runs_web_and_news_search_and_merges_without_duplicates():
         return [{"url": "http://w1"}, {"url": "http://shared"}]
 
     import asyncio
-    with patch("app.encrypted_web_search_key", return_value="k"), patch("app._post_search", new=fake_post):
+
+    async def no_page_scores(results, query):
+        return results
+
+    with patch("app.encrypted_web_search_key", return_value="k"), patch("app._post_search", new=fake_post), \
+         patch("app.add_page_scores", new=no_page_scores):
         results = asyncio.run(gateway_app.run_web_search(settings, "pesquise o resultado do último jogo do flamengo"))
     assert sorted(b.get("search_type", "web") for b in bodies) == ["news", "web"]
     assert all(b["query"] == "o resultado do último jogo do flamengo" for b in bodies)
@@ -262,3 +267,39 @@ def test_web_search_without_provider_model_never_sends_search_type():
     settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1}
     calls = _capture_search_bodies(settings, ["pesquise as notícias de hoje"])
     assert calls[0] == {"query": "as notícias de hoje", "max_results": 4}
+
+PLACAR_PAGE = (
+    "<html><head><script>var x = '9 - 9 Flamengo';</script></head><body><h1>Últimos jogos do Flamengo</h1>"
+    "<div>Campeonato Brasileiro <b>Palmeiras</b> <b>Flamengo</b> 1 - 1 SÁB, 21/11</div>"
+    "<div>Campeonato Brasileiro Flamengo Athletico-PR 2 - 1 QUA, 18/11</div>"
+    + "<p>texto sem placar</p>" * 40 +
+    "<div>Campeonato Brasileiro Flamengo Grêmio 3 - 1 QUA, 04/11</div></body></html>"
+)
+
+def test_score_excerpts_finds_most_recent_score_and_ignores_scripts():
+    text = gateway_app.page_text(PLACAR_PAGE)
+    assert "9 - 9" not in text
+    excerpt = gateway_app.score_excerpts(text, ["flamengo"])
+    assert excerpt.index("Palmeiras Flamengo 1 - 1 SÁB, 21/11") >= 0
+    assert "Grêmio 3 - 1" in excerpt  # segundo trecho, bem depois
+
+def test_score_excerpts_ignores_win_draw_loss_records():
+    assert gateway_app.score_excerpts("Flamengo 24-8-4 1° no Campeonato Brasileiro", ["flamengo"]) == ""
+
+def test_score_excerpts_requires_a_keyword_near_the_score():
+    assert gateway_app.score_excerpts("Corinthians 2 - 0 Santos", ["flamengo"]) == ""
+
+def test_add_page_scores_puts_page_excerpt_before_the_snippet():
+    results = [{"url": "http://placar", "title": "Últimos jogos", "snippet": "Resultado do último jogo"},
+               {"url": "http://vazia", "title": "ESPN", "snippet": "Acesse a ESPN"}]
+
+    async def fake_fetch(client, url):
+        return gateway_app.page_text(PLACAR_PAGE) if url == "http://placar" else ""
+
+    import asyncio
+    with patch("app._fetch_page_text", new=fake_fetch):
+        enriched = asyncio.run(gateway_app.add_page_scores(results, "o resultado do último jogo do flamengo"))
+    assert enriched[0]["content"].startswith("Na página: ")
+    assert "Palmeiras Flamengo 1 - 1" in enriched[0]["content"]
+    assert enriched[0]["content"].endswith("Resultado do último jogo")
+    assert enriched[1] is results[1]

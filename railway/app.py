@@ -18,7 +18,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from policy import is_news_query, is_result_query, needs_web_search, search_query
+from policy import is_news_query, is_result_query, needs_web_search, normalize, search_query
 from providers import get_provider
 
 logger = logging.getLogger("gateway")
@@ -256,7 +256,7 @@ async def run_web_search(settings, query):
             _post_search(search_url, search_key, body, settings),
             _post_search(search_url, search_key, {**body, "search_type": "news"}, settings),
         )
-        return _merge_results(news_results, web)
+        return await add_page_scores(_merge_results(news_results, web), query)
     logger.info("web search query=%s news=%s", query, news)
     return await _post_search(search_url, search_key, body, settings)
 
@@ -270,6 +270,73 @@ async def _post_search(search_url, search_key, body, settings):
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("web search failed query=%s error=%s", body.get("query"), exc)
         return []
+
+
+# Leitura das páginas para perguntas de placar. O trecho que o buscador devolve
+# costuma ser só a descrição da página ("acesse para resultados ao vivo..."),
+# sem o placar, que está no corpo. Medido no Railway: 4 páginas em paralelo
+# levam ~1 s; o limite abaixo corta as lentas sem estourar os 8 s da Alexa.
+PAGE_TIMEOUT_SECONDS = 1.2
+PAGE_MAX_BYTES = 600_000
+PAGE_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; AlexaAssistant/1.0)", "Accept-Language": "pt-BR,pt;q=0.9"}
+# Não casa campanhas como "24-8-4" (vitórias-empates-derrotas) nem datas "21-11-2026".
+SCORE_PATTERN = re.compile(r"(?<![\d-])\b\d{1,2}\s*[-x×]\s*\d{1,2}\b(?!\s*-\s*\d)")
+RESULT_STOPWORDS = {"resultado", "ultimo", "ultima", "jogo", "jogos", "placar", "quanto", "partida",
+                    "ontem", "hoje", "ganhou", "venceu", "perdeu", "empatou", "ficou", "contra"}
+
+
+def page_text(html):
+    html = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", html)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+
+
+def score_excerpts(text, keywords, max_excerpts=2, width=150):
+    """Trechos ao redor de placares ("1 - 1", "3x1") que citam alguma palavra
+    da pergunta (ex.: o nome do time). Páginas de "últimos jogos" listam do mais
+    recente para o mais antigo, então os primeiros trechos são os que importam."""
+    excerpts, last_end = [], -1
+    for match in SCORE_PATTERN.finditer(text):
+        start, end = max(0, match.start() - width), min(len(text), match.end() + width)
+        if start < last_end:
+            continue
+        window = text[start:end]
+        if any(keyword in normalize(window) for keyword in keywords):
+            excerpts.append(window.strip())
+            last_end = end
+            if len(excerpts) >= max_excerpts:
+                break
+    return " … ".join(excerpts)
+
+
+async def _fetch_page_text(client, url):
+    try:
+        response = await client.get(url, headers=PAGE_HEADERS, follow_redirects=True)
+        if response.status_code != 200 or "html" not in response.headers.get("content-type", "html"):
+            return ""
+        return page_text(response.text[:PAGE_MAX_BYTES])
+    except (httpx.HTTPError, ValueError, UnicodeDecodeError):
+        return ""
+
+
+async def add_page_scores(results, query):
+    keywords = [w for w in normalize(query).split() if len(w) >= 4 and w not in RESULT_STOPWORDS]
+    urls = [item.get("url") for item in results]
+    if not keywords or not any(urls):
+        return results
+    started = time.perf_counter()
+    async with httpx.AsyncClient(timeout=PAGE_TIMEOUT_SECONDS) as client:
+        texts = await asyncio.gather(*(_fetch_page_text(client, url) if url else asyncio.sleep(0, "") for url in urls))
+    enriched = []
+    for item, text in zip(results, texts):
+        excerpt = score_excerpts(text, keywords) if text else ""
+        if excerpt:
+            snippet = item.get("content") or item.get("snippet") or ""
+            item = {**item, "content": f"Na página: {excerpt}. {snippet}"}
+        enriched.append(item)
+    logger.info("page scores pages=%d with_score=%d ms=%d", len(urls),
+                sum(1 for item, old in zip(enriched, results) if item is not old),
+                int((time.perf_counter() - started) * 1000))
+    return enriched
 
 
 def _merge_results(first, second, limit=4):

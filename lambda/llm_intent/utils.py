@@ -71,6 +71,8 @@ def search_instructions(now, timezone, context):
             "Quando a fonte trouxer a data de publicação, use-a: não apresente como atual ou como o mais recente "
             "um placar, resultado ou fato de uma fonte antiga. Se só houver fontes antigas para algo que muda, "
             "diga que não encontrou a informação mais recente. "
+            "Em tabelas de resultados, \"Vitória\", \"Empate\" e \"Derrota\" (ou V, E, D) indicam o tipo de resultado, "
+            "não o adversário; só cite o adversário se o nome dele aparecer junto do placar em alguma fonte. "
             "Para notícias, dê no máximo três, do Brasil de preferência, com uma única frase curta para cada, "
             "em fala corrida e sem numerar. Não repita a data nem cite o veículo em cada notícia; se precisar situar, "
             "diga uma vez no começo, por exemplo: \"As principais de hoje são...\". "

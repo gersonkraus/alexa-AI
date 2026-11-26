@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -34,6 +35,10 @@ DEFAULTS = {
     "llm_url": os.getenv("LLM_URL", "https://ollama.com/api/chat"),
     "llm_model": os.getenv("LLM_MODEL", "gpt-oss:20b"),
     "web_search_url": os.getenv("WEB_SEARCH_URL", "https://ollama.com/api/web_search"),
+    # Só para APIs de busca que exigem escolher o provedor no corpo (ex.: 9router,
+    # que responde 400 "Missing required field: provider (or model)" sem ele).
+    # Vazio: o campo não é enviado, como a API do Ollama espera.
+    "web_search_model": os.getenv("WEB_SEARCH_MODEL", ""),
     "tool_calling_enabled": os.getenv("TOOL_CALLING_ENABLED", "false").strip().lower() == "true",
     "system_prompt": os.getenv("SYSTEM_PROMPT", "Você é um assistente de voz em português do Brasil. Responda de forma breve, natural e honesta."),
     "temperature": float(os.getenv("TEMPERATURE", "0.2")),
@@ -66,6 +71,7 @@ class SettingsUpdate(BaseModel):
     llm_model: str = Field(min_length=2, max_length=120)
     api_key: str | None = Field(default=None, max_length=500)
     web_search_url: str = Field(default="", max_length=300)
+    web_search_model: str = Field(default="", max_length=120)
     web_search_key: str | None = Field(default=None, max_length=500)
     tool_calling_enabled: bool = False
     system_prompt: str = Field(min_length=20, max_length=5000)
@@ -169,7 +175,9 @@ def format_search_results(results, max_chars=4200):
     for item in (results or [])[:4]:
         title = (item.get("title") or "").strip()
         url = (item.get("url") or "").strip()
-        content = (item.get("content") or "").strip()[:800]
+        # Ollama devolve o texto em "content"; o 9router (Brave e outros) devolve
+        # "content": null e o texto em "snippet", às vezes com tags <strong>.
+        content = re.sub(r"<[^>]+>", "", item.get("content") or item.get("snippet") or "").strip()[:800]
         if content:
             chunks.append(f"Fonte: {title}. {content} URL: {url}")
     return "\n".join(chunks)[:max_chars]
@@ -202,10 +210,12 @@ async def run_web_search(settings, query):
     search_key = encrypted_web_search_key()
     if not search_url or not search_key or not query:
         return []
+    body = {"query": query, "max_results": 4}
+    if settings.get("web_search_model"):
+        body["model"] = settings["web_search_model"]
     try:
         async with httpx.AsyncClient(timeout=settings["timeout_seconds"]) as client:
-            response = await client.post(search_url, headers={"Authorization": f"Bearer {search_key}"},
-                                          json={"query": query, "max_results": 4})
+            response = await client.post(search_url, headers={"Authorization": f"Bearer {search_key}"}, json=body)
         response.raise_for_status()
         return response.json().get("results", []) or []
     except (httpx.HTTPError, ValueError) as exc:

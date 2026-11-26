@@ -172,3 +172,31 @@ def test_chat_persists_history_across_calls():
         contents = [m["content"] for m in second_call_messages]
         assert "oi, tudo bem" in contents
         assert "resposta 1" in contents
+
+def test_format_search_results_uses_snippet_when_content_is_null():
+    # Formato do 9router (Brave): "content" nulo, texto em "snippet" com tags HTML.
+    results = [{"title": "Dólar hoje", "url": "http://x", "content": None, "snippet": "Cotação a <strong>5,74</strong> reais"}]
+    assert gateway_app.format_search_results(results) == "Fonte: Dólar hoje. Cotação a 5,74 reais URL: http://x"
+
+def test_web_search_sends_model_only_when_configured():
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self): pass
+        def json(self): return {"results": []}
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, headers=None, json=None):
+            calls.append(json)
+            return FakeResponse()
+
+    import asyncio
+    settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1}
+    with patch("app.encrypted_web_search_key", return_value="k"), patch("app.httpx.AsyncClient", FakeClient):
+        asyncio.run(gateway_app.run_web_search({**settings, "web_search_model": ""}, "q"))
+        asyncio.run(gateway_app.run_web_search({**settings, "web_search_model": "brave-search"}, "q"))
+    assert "model" not in calls[0]
+    assert calls[1]["model"] == "brave-search"

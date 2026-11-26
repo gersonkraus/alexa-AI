@@ -30,7 +30,7 @@ PERSONALITY_PROMPT = CONFIG.get("llm_system_prompt", "Você é um assistente de 
 # Enviadas também ao gateway Railway (voice_rules), que as soma à personalidade
 # guardada no painel — assim o painel continua editável sem perder essas garantias.
 VOICE_RULES = (
-    "Regras obrigatórias: use no máximo três frases curtas; não use markdown nem URLs; "
+    "Regras obrigatórias: use no máximo três frases curtas; não use markdown, URLs nem listas numeradas; "
     "para fatos atuais, responda somente com informações confirmadas no contexto fornecido; "
     "use datas concretas e nunca diga expressões como futuro não definido."
 )

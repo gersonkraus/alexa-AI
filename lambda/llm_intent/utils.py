@@ -26,8 +26,15 @@ def load_config():
         return {**defaults, **json.load(handle)}
 
 
+LIST_MARKER = re.compile(r"(^|[.!?:;]\s+|\n\s*)\d{1,2}[.)]\s+")
+
+
 def safe_speech(text, max_chars=750):
     text = re.sub(r"```.*?```", "", text or "", flags=re.S)
+    # Marcadores de lista ("1. ", "2) ") soam como ditado na Alexa. Só remove
+    # número no início da fala ou logo após fim de frase, para não tocar em
+    # valores como "5,74", "1 a 1" ou "26/11/2026.".
+    text = LIST_MARKER.sub(r"\1", text)
     text = re.sub(r"[\*_#`\[\]{}<>]", "", text)
     text = re.sub(r"\s+", " ", text).strip()
     return html.escape(text[:max_chars], quote=False)
@@ -60,7 +67,8 @@ def search_instructions(now, timezone, context):
     return (f"Data e hora de referência: {now.strftime('%d/%m/%Y %H:%M')}, fuso {timezone}. Hoje é {today}. "
             f"Se a pergunta mencionar \"amanhã\", a data é {tomorrow} — use esse valor exato, não calcule por conta própria. "
             "Use somente fatos confirmados pelas fontes abaixo. Não transforme evento futuro em acontecimento passado. "
-            "Para notícias, escolha no máximo três itens distintos e confirme que cada um corresponde à data pedida. "
+            "Para notícias, escolha no máximo três itens distintos, priorize o Brasil, confirme que cada um corresponde à data pedida "
+            "e fale em frases corridas, sem numerar. "
             "Não cite URLs nem diga que recebeu fontes. Se as fontes não confirmarem a resposta, diga isso claramente.\n\n"
             f"{context}")
 

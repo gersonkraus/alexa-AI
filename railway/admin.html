@@ -40,6 +40,8 @@
         <div class="grid">
           <div class="full"><label for="search-url">URL da busca</label><input id="search-url" type="url" placeholder="https://ollama.com/api/web_search"><p class="hint">Deixe vazio para desligar a busca por completo.</p></div>
           <div class="full"><label for="search-model">Provedor de busca (model)</label><input id="search-model" placeholder="brave-search"><p class="hint">Só para o 9router e APIs parecidas que pedem o campo "model". Deixe vazio para a API do Ollama.</p></div>
+          <div><label for="search-country">País da busca</label><input id="search-country" placeholder="BR"><p class="hint">Opcional. Prioriza resultados desse país.</p></div>
+          <div><label for="search-language">Idioma da busca</label><input id="search-language" placeholder="pt-br"><p class="hint">Opcional. No Brave use "pt-br"; "pt" é recusado.</p></div>
           <div class="full"><label for="search-key">Chave da busca <span id="search-key-state" class="key-state"></span></label><input id="search-key" type="password" autocomplete="new-password" placeholder="Deixe vazio para manter a chave atual"><p id="search-key-hint" class="hint">Se o provedor de chat for Ollama, pode ficar vazia (usa a mesma chave acima).</p></div>
           <div class="full check-row"><input type="checkbox" id="tool-calling"><label for="tool-calling">Deixar o modelo decidir quando buscar (tool calling)</label></div>
           <p class="hint full">Desligado: a mesma política de regex em português da Lambda decide. Ligado: o modelo recebe uma ferramenta de busca e decide sozinho — mais flexível, porém com até duas chamadas ao modelo por pergunta (mais latência).</p>
@@ -76,7 +78,7 @@
     async function connectPanel(){sessionStorage.setItem('adminToken',$('token').value);$('login-message').textContent='Conectando…';try{const r=await fetch('/admin/settings',{headers:headers()});if(!r.ok)throw new Error('Token inválido.');const s=await r.json();fill(s);$('login').style.display='none';$('content').style.display='block'}catch(e){$('login-message').textContent=e.message;$('login-message').className='message bad';sessionStorage.removeItem('adminToken')}}
     function fill(s){
       $('provider').value=s.llm_provider;$('model').value=s.llm_model;$('url').value=s.llm_url;
-      $('search-url').value=s.web_search_url||'';$('search-model').value=s.web_search_model||'';$('tool-calling').checked=!!s.tool_calling_enabled;
+      $('search-url').value=s.web_search_url||'';$('search-model').value=s.web_search_model||'';$('search-country').value=s.web_search_country||'';$('search-language').value=s.web_search_language||'';$('tool-calling').checked=!!s.tool_calling_enabled;
       $('prompt').value=s.system_prompt;temp.value=s.temperature;$('temperature-value').textContent=Number(s.temperature).toFixed(1).replace('.',',');
       $('max-tokens').value=s.max_tokens;$('timeout').value=s.timeout_seconds;$('max-messages').value=s.max_messages;
       $('key-state').textContent=s.api_key_configured?'● configurada':'○ não configurada';$('api-key').disabled=!s.api_key_editable;
@@ -88,7 +90,7 @@
       const b=$('save'),m=$('save-message');b.disabled=true;m.textContent='Salvando…';m.className='message';
       const data={
         llm_provider:$('provider').value,llm_url:$('url').value,llm_model:$('model').value,api_key:$('api-key').value||null,
-        web_search_url:$('search-url').value,web_search_model:$('search-model').value.trim(),web_search_key:$('search-key').value||null,tool_calling_enabled:$('tool-calling').checked,
+        web_search_url:$('search-url').value,web_search_model:$('search-model').value.trim(),web_search_country:$('search-country').value.trim(),web_search_language:$('search-language').value.trim(),web_search_key:$('search-key').value||null,tool_calling_enabled:$('tool-calling').checked,
         system_prompt:$('prompt').value,temperature:Number(temp.value),max_tokens:Number($('max-tokens').value),
         timeout_seconds:Number($('timeout').value),max_messages:Number($('max-messages').value),
       };

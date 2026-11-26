@@ -197,6 +197,7 @@ def test_web_search_sends_model_only_when_configured():
     settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1}
     with patch("app.encrypted_web_search_key", return_value="k"), patch("app.httpx.AsyncClient", FakeClient):
         asyncio.run(gateway_app.run_web_search({**settings, "web_search_model": ""}, "q"))
-        asyncio.run(gateway_app.run_web_search({**settings, "web_search_model": "brave-search"}, "q"))
-    assert "model" not in calls[0]
-    assert calls[1]["model"] == "brave-search"
+        asyncio.run(gateway_app.run_web_search({**settings, "web_search_model": "brave-search",
+                                                "web_search_country": "BR", "web_search_language": "pt-br"}, "q"))
+    assert calls[0] == {"query": "q", "max_results": 4}
+    assert calls[1] == {"query": "q", "max_results": 4, "model": "brave-search", "country": "BR", "language": "pt-br"}

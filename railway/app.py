@@ -39,6 +39,10 @@ DEFAULTS = {
     # que responde 400 "Missing required field: provider (or model)" sem ele).
     # Vazio: o campo não é enviado, como a API do Ollama espera.
     "web_search_model": os.getenv("WEB_SEARCH_MODEL", ""),
+    # Região e idioma da busca, enviados só quando preenchidos (o 9router repassa
+    # ao Brave). O Brave recusa "pt" com 422; o valor aceito é "pt-br".
+    "web_search_country": os.getenv("WEB_SEARCH_COUNTRY", ""),
+    "web_search_language": os.getenv("WEB_SEARCH_LANGUAGE", ""),
     "tool_calling_enabled": os.getenv("TOOL_CALLING_ENABLED", "false").strip().lower() == "true",
     "system_prompt": os.getenv("SYSTEM_PROMPT", "Você é um assistente de voz em português do Brasil. Responda de forma breve, natural e honesta."),
     "temperature": float(os.getenv("TEMPERATURE", "0.2")),
@@ -72,6 +76,8 @@ class SettingsUpdate(BaseModel):
     api_key: str | None = Field(default=None, max_length=500)
     web_search_url: str = Field(default="", max_length=300)
     web_search_model: str = Field(default="", max_length=120)
+    web_search_country: str = Field(default="", max_length=10)
+    web_search_language: str = Field(default="", max_length=10)
     web_search_key: str | None = Field(default=None, max_length=500)
     tool_calling_enabled: bool = False
     system_prompt: str = Field(min_length=20, max_length=5000)
@@ -196,7 +202,8 @@ def search_instructions(now, timezone, context):
     return (f"Data e hora de referência: {now.strftime('%d/%m/%Y %H:%M')}, fuso {timezone}. Hoje é {today}. "
             f"Se a pergunta mencionar \"amanhã\", a data é {tomorrow} — use esse valor exato, não calcule por conta própria. "
             "Use somente fatos confirmados pelas fontes abaixo. Não transforme evento futuro em acontecimento passado. "
-            "Para notícias, escolha no máximo três itens distintos e confirme que cada um corresponde à data pedida. "
+            "Para notícias, escolha no máximo três itens distintos, priorize o Brasil, confirme que cada um corresponde à data pedida "
+            "e fale em frases corridas, sem numerar. "
             "Não cite URLs nem diga que recebeu fontes. Se as fontes não confirmarem a resposta, diga isso claramente.\n\n"
             f"{context}")
 
@@ -211,8 +218,9 @@ async def run_web_search(settings, query):
     if not search_url or not search_key or not query:
         return []
     body = {"query": query, "max_results": 4}
-    if settings.get("web_search_model"):
-        body["model"] = settings["web_search_model"]
+    for setting, field in (("web_search_model", "model"), ("web_search_country", "country"), ("web_search_language", "language")):
+        if settings.get(setting):
+            body[field] = settings[setting]
     try:
         async with httpx.AsyncClient(timeout=settings["timeout_seconds"]) as client:
             response = await client.post(search_url, headers={"Authorization": f"Bearer {search_key}"}, json=body)

@@ -170,12 +170,12 @@ class LaunchHandler(AbstractRequestHandler):
 
 class QuestionHandler(AbstractRequestHandler):
     def can_handle(self, handler_input):
-        return ask_utils.is_intent_name("QuestionIntent")(handler_input)
+        return ask_utils.is_intent_name("QuestionIntent")(handler_input) or ask_utils.is_intent_name("FollowUpIntent")(handler_input)
 
     def handle(self, handler_input):
         request = handler_input.request_envelope.request
         slots = getattr(request, "intent", None).slots if getattr(request, "intent", None) else {}
-        slot = slots.get("question") or slots.get("searchQuery") if slots else None
+        slot = (slots.get("question") or slots.get("texto") or slots.get("searchQuery")) if slots else None
         text = getattr(slot, "value", None) if slot else None
         if not text:
             return respond(handler_input, "Não captei a pergunta. Pode repetir?")

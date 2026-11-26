@@ -1,39 +1,212 @@
 {
   "interactionModel": {
     "languageModel": {
-      "invocationName": "assistente ia",
       "intents": [
-        {"name": "AMAZON.CancelIntent", "samples": []},
-        {"name": "AMAZON.HelpIntent", "samples": []},
-        {"name": "AMAZON.StopIntent", "samples": []},
-        {"name": "AMAZON.YesIntent", "samples": []},
-        {"name": "AMAZON.NoIntent", "samples": []},
-        {"name": "AMAZON.RepeatIntent", "samples": []},
-        {"name": "AMAZON.FallbackIntent", "samples": []},
-        {"name": "DateIntent", "samples": [
-          "que dia é hoje", "qual dia é hoje", "qual é o dia de hoje", "qual é a data de hoje",
-          "que data é hoje", "me diga a data de hoje", "me diga que dia é hoje", "data de hoje"
-        ]},
-        {"name": "TimeIntent", "samples": [
-          "que horas são", "qual é a hora", "qual é o horário", "me diga as horas",
-          "me diga que horas são", "que horas são agora", "qual é a hora agora"
-        ]},
-        {"name": "QuestionIntent", "slots": [{"name": "question", "type": "AMAZON.SearchQuery"}], "samples": [
-          "me fale sobre {question}", "me diga {question}", "o que é {question}",
-          "quem é {question}", "quem foi {question}", "qual é {question}", "quando {question}",
-          "onde {question}", "por que {question}", "como {question}", "explique {question}",
-          "pesquise {question}", "pesquise na internet {question}", "procure {question}",
-          "qual é a notícia sobre {question}", "o que aconteceu com {question}",
-          "me conte mais sobre {question}", "e sobre {question}", "também {question}",
-          "e {question}", "ele {question}", "ela {question}", "e ele {question}", "e ela {question}",
-          "quem {question}", "qual foi {question}", "quais {question}",
-          "quanto {question}", "quantos {question}", "quantas {question}",
-          "em que {question}", "a que {question}", "de que {question}",
-          "com quem {question}", "para quem {question}", "de onde {question}",
-          "quanto tempo {question}", "há quanto tempo {question}"
-        ]}
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.RepeatIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "slots": [],
+          "name": "DateIntent",
+          "samples": [
+            "que dia é hoje",
+            "qual dia é hoje",
+            "qual é o dia de hoje",
+            "qual é a data de hoje",
+            "que data é hoje",
+            "me diga a data de hoje",
+            "me diga que dia é hoje",
+            "data de hoje"
+          ]
+        },
+        {
+          "slots": [],
+          "name": "TimeIntent",
+          "samples": [
+            "que horas são",
+            "qual é a hora",
+            "qual é o horário",
+            "me diga as horas",
+            "me diga que horas são",
+            "que horas são agora",
+            "qual é a hora agora"
+          ]
+        },
+        {
+          "slots": [
+            {
+              "name": "question",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "name": "QuestionIntent",
+          "samples": [
+            "me fale sobre {question}",
+            "me diga {question}",
+            "o que é {question}",
+            "quem é {question}",
+            "quem foi {question}",
+            "qual é {question}",
+            "quando {question}",
+            "onde {question}",
+            "por que {question}",
+            "como {question}",
+            "explique {question}",
+            "pesquise {question}",
+            "pesquise na internet {question}",
+            "procure {question}",
+            "qual é a notícia sobre {question}",
+            "o que aconteceu com {question}",
+            "me conte mais sobre {question}",
+            "e sobre {question}",
+            "também {question}",
+            "e {question}",
+            "ele {question}",
+            "ela {question}",
+            "e ele {question}",
+            "e ela {question}",
+            "quem {question}",
+            "qual foi {question}",
+            "quais {question}",
+            "quanto {question}",
+            "quantos {question}",
+            "quantas {question}",
+            "em que {question}",
+            "a que {question}",
+            "de que {question}",
+            "com quem {question}",
+            "para quem {question}",
+            "de onde {question}",
+            "quanto tempo {question}",
+            "há quanto tempo {question}"
+          ]
+        },
+        {
+          "name": "FollowUpIntent",
+          "slots": [
+            {
+              "name": "texto",
+              "type": "CatchAll"
+            }
+          ],
+          "samples": [
+            "{texto}"
+          ]
+        }
       ],
-      "types": []
+      "types": [
+        {
+          "name": "CatchAll",
+          "values": [
+            {
+              "name": {
+                "value": "qual a capital da frança"
+              }
+            },
+            {
+              "name": {
+                "value": "que dia ele nasceu"
+              }
+            },
+            {
+              "name": {
+                "value": "qual a altura do everest"
+              }
+            },
+            {
+              "name": {
+                "value": "quantos anos ele tinha"
+              }
+            },
+            {
+              "name": {
+                "value": "onde fica isso"
+              }
+            },
+            {
+              "name": {
+                "value": "e a população"
+              }
+            },
+            {
+              "name": {
+                "value": "qual o tamanho"
+              }
+            },
+            {
+              "name": {
+                "value": "me explica melhor"
+              }
+            },
+            {
+              "name": {
+                "value": "isso é perigoso"
+              }
+            },
+            {
+              "name": {
+                "value": "por quanto tempo"
+              }
+            },
+            {
+              "name": {
+                "value": "a capital da alemanha"
+              }
+            },
+            {
+              "name": {
+                "value": "quem foi o pai dele"
+              }
+            },
+            {
+              "name": {
+                "value": "de que cor é o céu"
+              }
+            },
+            {
+              "name": {
+                "value": "pode detalhar"
+              }
+            },
+            {
+              "name": {
+                "value": "fala mais sobre isso"
+              }
+            },
+            {
+              "name": {
+                "value": "quanto pesa um elefante"
+              }
+            }
+          ]
+        }
+      ],
+      "invocationName": "assistente ia"
     }
   }
 }

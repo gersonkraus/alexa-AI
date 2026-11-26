@@ -10,7 +10,7 @@ from ask_sdk_core.skill_builder import SkillBuilder
 from ask_sdk_model.ui import SimpleCard
 from llm_intent.directives import send_progressive_response
 from llm_intent.llm_client import LLMClient, UpstreamError
-from llm_intent.policy import needs_web_search, search_query
+from llm_intent.policy import needs_web_search, plan_search, search_query
 from llm_intent.utils import CannedResponse, format_search_results, load_config, safe_speech, search_instructions
 
 logger = logging.getLogger(__name__)
@@ -45,14 +45,15 @@ MONTHS_PT = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho"
 
 def upstream_error_message(exception):
     detail = str(exception).lower()
+    # O provedor pode ser Ollama, Groq, Anthropic...: as mensagens não citam nome.
     if "401" in detail or "403" in detail:
-        return "A chave do Ollama foi recusada. Verifique a chave no arquivo de configuração."
+        return "A chave do serviço de IA foi recusada. Verifique a chave na configuração."
     if "404" in detail:
         return "O endereço da API ou o nome do modelo não foi encontrado. Verifique a configuração."
     if "429" in detail:
-        return "O limite de uso do Ollama foi atingido. Tente novamente daqui a pouco."
-    if "timed out" in detail or "timeout" in detail:
-        return "O Ollama demorou mais que o permitido para responder. Tente novamente."
+        return "Muitas perguntas em pouco tempo. Espere alguns segundos e tente de novo."
+    if "timed out" in detail or "timeout" in detail or "http 504" in detail:
+        return "O serviço de IA demorou mais que o permitido para responder. Tente novamente."
     if "http 503" in detail:
         return "O gateway não tem uma chave de API configurada. Entre no painel da Railway e configure uma."
     if "http 502" in detail:
@@ -118,10 +119,15 @@ def _answer_via_tool_calling(handler_input, query):
 
 
 def _answer_via_policy(handler_input, query, force_search):
-    should_search = force_search or needs_web_search(query)
+    # Perguntas anteriores da sessão, para acompanhamentos ("quando foi esse
+    # jogo"): a sessão da Alexa só dura uma conversa, então não há risco de
+    # puxar assunto de dias atrás.
+    recent = [item["content"] for item in history(handler_input) if item.get("role") == "user"]
+    should_search, search_text = plan_search(query, recent)
+    should_search = force_search or should_search
     prompt = query
     if should_search:
-        context = format_search_results(CLIENT.web_search(search_query(query)), MAX_SEARCH_CHARS)
+        context = format_search_results(CLIENT.web_search(search_query(search_text)), MAX_SEARCH_CHARS)
         if not context:
             # Do not let stale model knowledge answer a request explicitly/currently requiring search.
             logger.warning("required search unavailable query=%s", query)

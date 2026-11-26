@@ -30,6 +30,7 @@
         <div class="grid">
           <div><label for="provider">Provedor</label><select id="provider"><option value="ollama">Ollama Cloud</option><option value="openai">Compatível com OpenAI (Grok/xAI, OpenRouter…)</option><option value="anthropic">Anthropic (Claude)</option></select></div>
           <div><label for="model">Nome do modelo</label><input id="model" placeholder="gpt-oss:20b"></div>
+          <div class="full"><label for="fallback-model">Modelo reserva (opcional)</label><input id="fallback-model" placeholder="openai/gpt-oss-20b"><p class="hint">Usado quando o modelo principal recusa por limite de uso por minuto. Deixe vazio para não usar.</p></div>
           <div class="full"><label for="url">URL da API de chat</label><input id="url" type="url" placeholder="https://ollama.com/api/chat"></div>
           <div class="full"><label for="api-key">Chave da API <span id="key-state" class="key-state"></span></label><input id="api-key" type="password" autocomplete="new-password" placeholder="Deixe vazio para manter a chave atual"><p id="key-hint" class="hint">A chave salva nunca é exibida pelo painel.</p></div>
         </div>
@@ -77,7 +78,7 @@
     function headers(){return {'Content-Type':'application/json','X-Admin-Token':sessionStorage.getItem('adminToken')||''}}
     async function connectPanel(){sessionStorage.setItem('adminToken',$('token').value);$('login-message').textContent='Conectando…';try{const r=await fetch('/admin/settings',{headers:headers()});if(!r.ok)throw new Error('Token inválido.');const s=await r.json();fill(s);$('login').style.display='none';$('content').style.display='block'}catch(e){$('login-message').textContent=e.message;$('login-message').className='message bad';sessionStorage.removeItem('adminToken')}}
     function fill(s){
-      $('provider').value=s.llm_provider;$('model').value=s.llm_model;$('url').value=s.llm_url;
+      $('provider').value=s.llm_provider;$('model').value=s.llm_model;$('fallback-model').value=s.llm_fallback_model||'';$('url').value=s.llm_url;
       $('search-url').value=s.web_search_url||'';$('search-model').value=s.web_search_model||'';$('search-country').value=s.web_search_country||'';$('search-language').value=s.web_search_language||'';$('tool-calling').checked=!!s.tool_calling_enabled;
       $('prompt').value=s.system_prompt;temp.value=s.temperature;$('temperature-value').textContent=Number(s.temperature).toFixed(1).replace('.',',');
       $('max-tokens').value=s.max_tokens;$('timeout').value=s.timeout_seconds;$('max-messages').value=s.max_messages;
@@ -89,7 +90,7 @@
     async function saveSettings(){
       const b=$('save'),m=$('save-message');b.disabled=true;m.textContent='Salvando…';m.className='message';
       const data={
-        llm_provider:$('provider').value,llm_url:$('url').value,llm_model:$('model').value,api_key:$('api-key').value||null,
+        llm_provider:$('provider').value,llm_url:$('url').value,llm_model:$('model').value,llm_fallback_model:$('fallback-model').value.trim(),api_key:$('api-key').value||null,
         web_search_url:$('search-url').value,web_search_model:$('search-model').value.trim(),web_search_country:$('search-country').value.trim(),web_search_language:$('search-language').value.trim(),web_search_key:$('search-key').value||null,tool_calling_enabled:$('tool-calling').checked,
         system_prompt:$('prompt').value,temperature:Number(temp.value),max_tokens:Number($('max-tokens').value),
         timeout_seconds:Number($('timeout').value),max_messages:Number($('max-messages').value),

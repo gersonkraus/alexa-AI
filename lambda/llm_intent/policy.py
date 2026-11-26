@@ -29,6 +29,8 @@ TIME_SENSITIVE_PATTERNS = (
     r"\b(placar|resultado)\b",
     r"\b(agenda|horário|programação)\b",
     r"\bquando (é|será)\b",
+    # "o jogo do Flamengo" quase sempre é o último ou o próximo — dado que muda.
+    r"\bjogo (do|da|dos|das)\b",
 )
 
 ATEMPORAL_STARTS = (
@@ -110,3 +112,57 @@ def is_result_query(text: str) -> bool:
     costumam ter só a descrição genérica no trecho, sem o placar; matérias
     do jogo (busca de notícias) têm o placar, mas nem sempre aparecem."""
     return bool(RESULT_WORDS.search(normalize(text)))
+
+
+FOLLOW_UP_MARKERS = re.compile(
+    r"\b(ele|ela|eles|elas|dele|dela|deles|delas|nele|nela|isso|disso|nisso|esse|essa|esses|essas|"
+    r"desse|dessa|desses|dessas|nesse|nessa|aquele|aquela|daquele|daquela)\b"
+)
+# Palavras que não dizem o assunto da pergunta: interrogativos, verbos comuns,
+# tempo e atributos ("data", "placar", "local"...). O que sobra é o assunto.
+GENERIC_WORDS = frozenset("""
+    qual quais quando onde quem como porque sobre pesquise pesquisa pesquisar procure busque
+    buscar faca fala fale diga conte contar explique para pelo pela pelos pelas eram sera
+    ainda mais muito mesmo mesma entao tambem voce pode poderia saber quero queria isso
+    hoje agora ontem amanha atual ultimo ultima ultimos ultimas proximo proxima
+    data hora horas horario placar resultado resultados local lugar estadio gols nome idade
+    valor preco motivo causa jogo jogos partida partidas time times detalhe detalhes
+    informacao informacoes internet aconteceu quanto quantos quantas terminou ficou
+    venceu ganhou perdeu empatou jogou contra
+""".split())
+
+
+def subject_words(text: str) -> list:
+    """Palavras que indicam o assunto (ex.: "flamengo", "dolar")."""
+    return [w for w in re.findall(r"[a-z0-9]+", normalize(text))
+            if len(w) >= 4 and w not in GENERIC_WORDS and not FOLLOW_UP_MARKERS.fullmatch(w)]
+
+
+def plan_search(query: str, recent_questions: list) -> tuple:
+    """Decide se busca e com qual texto, levando em conta a conversa.
+
+    `recent_questions` são as perguntas anteriores do usuário, da mais antiga
+    para a mais recente (só as dos últimos minutos). Uma pergunta de
+    acompanhamento ("quando foi esse jogo", "ele jogou com quem") não diz o
+    assunto: busca junto com a última pergunta que dizia, se uma das duas
+    precisa de dado atual. Sem isso, a busca ia só com "qual foi a data do jogo"
+    e não achava nada, ou nem buscava e o modelo inventava (caso real: um
+    "Fla-Flu" inventado depois de "o último jogo terminou 1 a 1").
+    """
+    if not is_follow_up(query):
+        return needs_web_search(query), query
+    anchor = next((q for q in reversed(recent_questions) if not is_follow_up(q)), None)
+    if anchor and (needs_web_search(anchor) or needs_web_search(query)):
+        # Busca pelo assunto da pergunta anterior (as páginas sobre "o último jogo
+        # do Flamengo" trazem também a data e o adversário) mais alguma palavra
+        # de assunto nova da atual; a pergunta completa segue para o modelo.
+        extra = [w for w in subject_words(query) if w not in subject_words(anchor)]
+        return True, " ".join([search_query(anchor)] + extra)
+    return needs_web_search(query), query
+
+
+def is_follow_up(text: str) -> bool:
+    """Pergunta que depende da anterior: usa pronome ("ele", "esse jogo") ou
+    não diz assunto nenhum ("qual foi a data do jogo")."""
+    q = normalize(search_query(text))
+    return bool(q) and (bool(FOLLOW_UP_MARKERS.search(q)) or not subject_words(q))

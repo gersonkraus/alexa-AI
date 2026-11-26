@@ -303,3 +303,99 @@ def test_add_page_scores_puts_page_excerpt_before_the_snippet():
     assert "Palmeiras Flamengo 1 - 1" in enriched[0]["content"]
     assert enriched[0]["content"].endswith("Resultado do último jogo")
     assert enriched[1] is results[1]
+
+
+class _HttpxResponse:
+    """Resposta mínima com a interface de httpx.Response usada pelo gateway."""
+    def __init__(self, status_code, json_body=None, text="", headers=None):
+        self.status_code = status_code
+        self._json = json_body
+        self.text = text or (__import__("json").dumps(json_body) if json_body is not None else "")
+        self.headers = headers or {}
+
+    def json(self):
+        return self._json
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import httpx
+            raise httpx.HTTPStatusError("erro", request=None, response=self)
+
+GROQ_429 = '{"error":{"message":"Rate limit reached for model `openai/gpt-oss-120b` ... Please try again in 615ms.","code":"rate_limit_exceeded"}}'
+OK_ANSWER = {"choices": [{"message": {"role": "assistant", "content": "Resposta ok."}}]}
+
+def _groq_settings(**extra):
+    return {**gateway_app.DEFAULTS, "llm_provider": "openai", "llm_url": "http://llm", "llm_model": "openai/gpt-oss-120b",
+            "timeout_seconds": 3.5, "_deadline": __import__("time").monotonic() + 3.6, **extra}
+
+def _run_call_provider(settings, responses):
+    import asyncio
+    models = []
+
+    async def fake_post(self, url, headers=None, json=None):
+        models.append(json["model"])
+        return next(responses)
+
+    with patch("httpx.AsyncClient.post", new=fake_post), patch("app.asyncio.sleep", new=AsyncMock()) as sleep:
+        provider = gateway_app.get_provider("openai")
+        try:
+            turn = asyncio.run(gateway_app.call_provider(provider, settings, "k", "sistema", [{"role": "user", "content": "oi"}], False))
+            return turn, models, sleep, None
+        except gateway_app.HTTPException as exc:
+            return None, models, sleep, exc
+
+def test_rate_limit_wait_reads_groq_body_and_retry_after_header():
+    assert gateway_app.rate_limit_wait(_HttpxResponse(429, text="Please try again in 615ms.")) == 0.615
+    assert gateway_app.rate_limit_wait(_HttpxResponse(429, text="Please try again in 1.5s.")) == 1.5
+    assert gateway_app.rate_limit_wait(_HttpxResponse(429, text="", headers={"retry-after": "2"})) == 2.0
+    assert gateway_app.rate_limit_wait(_HttpxResponse(429, text="slow down")) is None
+
+def test_rate_limit_retries_same_model_after_short_wait():
+    responses = iter([_HttpxResponse(429, text=GROQ_429), _HttpxResponse(200, OK_ANSWER)])
+    turn, models, sleep, error = _run_call_provider(_groq_settings(), responses)
+    assert error is None and turn.text == "Resposta ok."
+    assert models == ["openai/gpt-oss-120b", "openai/gpt-oss-120b"]
+    sleep.assert_awaited_once_with(0.615)
+
+def test_rate_limit_falls_back_to_reserve_model_when_retry_also_fails():
+    responses = iter([_HttpxResponse(429, text=GROQ_429), _HttpxResponse(429, text=GROQ_429), _HttpxResponse(200, OK_ANSWER)])
+    turn, models, _, error = _run_call_provider(_groq_settings(llm_fallback_model="openai/gpt-oss-20b"), responses)
+    assert error is None and turn.text == "Resposta ok."
+    assert models == ["openai/gpt-oss-120b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+def test_rate_limit_skips_wait_when_provider_asks_too_long_and_goes_to_reserve():
+    long_wait = GROQ_429.replace("615ms", "12s")
+    responses = iter([_HttpxResponse(429, text=long_wait), _HttpxResponse(200, OK_ANSWER)])
+    turn, models, sleep, error = _run_call_provider(_groq_settings(llm_fallback_model="openai/gpt-oss-20b"), responses)
+    assert error is None
+    assert models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    sleep.assert_not_awaited()
+
+def test_rate_limit_without_reserve_becomes_429_not_502():
+    responses = iter([_HttpxResponse(429, text=GROQ_429), _HttpxResponse(429, text=GROQ_429)])
+    _, _, _, error = _run_call_provider(_groq_settings(), responses)
+    assert error is not None and error.status_code == 429
+
+def test_rate_limit_does_not_wait_when_lambda_budget_is_almost_over():
+    responses = iter([_HttpxResponse(429, text=GROQ_429)])
+    settings = _groq_settings(_deadline=__import__("time").monotonic() + 1.0)
+    _, models, sleep, error = _run_call_provider(settings, responses)
+    assert error.status_code == 429 and models == ["openai/gpt-oss-120b"]
+    sleep.assert_not_awaited()
+
+def test_follow_up_question_searches_with_previous_subject():
+    searched = []
+
+    async def fake_search(settings, query):
+        searched.append(query)
+        return [{"title": "Placar", "url": "http://p", "content": "Palmeiras 1 - 1 Flamengo, 21/11"}]
+
+    with patch.object(gateway_app, "ENCRYPTION_KEY", ""), \
+         patch.dict(os.environ, {"LLM_API_KEY": "ollama-key"}), \
+         patch("app.run_web_search", new=fake_search), \
+         patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_mock_response(
+             {"message": {"role": "assistant", "content": "Foi em 21 de novembro."}}))):
+        for message in ("qual foi o resultado do último jogo do flamengo", "quando foi esse jogo"):
+            resp = client.post("/v1/chat", json={"conversation_id": "conv-follow-1", "message": message}, headers=GATEWAY_HEADERS)
+            assert resp.status_code == 200, resp.text
+    assert searched == ["qual foi o resultado do último jogo do flamengo"] * 2

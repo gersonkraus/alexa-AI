@@ -50,3 +50,22 @@ def test_is_result_query():
     assert is_result_query("quem venceu a partida")
     assert not is_result_query("a cotação do dólar hoje")
     assert not is_result_query("as notícias de hoje")
+
+
+def test_follow_up_detection_and_search_plan():
+    from llm_intent.policy import is_follow_up, plan_search
+    assert is_follow_up("quando foi esse jogo")
+    assert is_follow_up("ele jogou com quem")
+    assert is_follow_up("pesquise qual foi a data do jogo")
+    assert not is_follow_up("qual foi o resultado do último jogo do flamengo")
+    assert not is_follow_up("qual a capital da frança")
+    history = ["qual foi o resultado do último jogo do flamengo", "ele jogou com quem"]
+    assert plan_search("quando foi esse jogo", history) == (True, "qual foi o resultado do último jogo do flamengo")
+    assert plan_search("quando foi esse jogo", []) == (False, "quando foi esse jogo")
+    # acompanhamento de assunto que não pede busca continua sem busca
+    assert plan_search("e onde ele nasceu", ["quem foi santos dumont"]) == (False, "e onde ele nasceu")
+    assert plan_search("a cotação do dólar hoje", history) == (True, "a cotação do dólar hoje")
+
+
+def test_game_of_a_team_requires_search():
+    assert needs_web_search("sobre o jogo do flamengo")

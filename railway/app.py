@@ -18,7 +18,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from policy import is_news_query, is_result_query, needs_web_search, normalize, search_query
+from policy import is_news_query, is_result_query, normalize, plan_search, search_query
 from providers import get_provider
 
 logger = logging.getLogger("gateway")
@@ -36,6 +36,10 @@ DEFAULTS = {
     "llm_provider": os.getenv("LLM_PROVIDER", "ollama"),
     "llm_url": os.getenv("LLM_URL", "https://ollama.com/api/chat"),
     "llm_model": os.getenv("LLM_MODEL", "gpt-oss:20b"),
+    # Modelo usado quando o principal recusa por limite de uso (HTTP 429). No
+    # Groq cada modelo tem seu próprio limite por minuto, então o 20B costuma
+    # estar livre quando o 120B estoura. Vazio: sem modelo reserva.
+    "llm_fallback_model": os.getenv("LLM_FALLBACK_MODEL", ""),
     "web_search_url": os.getenv("WEB_SEARCH_URL", "https://ollama.com/api/web_search"),
     # Só para APIs de busca que exigem escolher o provedor no corpo (ex.: 9router,
     # que responde 400 "Missing required field: provider (or model)" sem ele).
@@ -75,6 +79,7 @@ class SettingsUpdate(BaseModel):
     llm_provider: str = Field(pattern="^(ollama|openai|anthropic)$")
     llm_url: str = Field(min_length=8, max_length=300)
     llm_model: str = Field(min_length=2, max_length=120)
+    llm_fallback_model: str = Field(default="", max_length=120)
     api_key: str | None = Field(default=None, max_length=500)
     web_search_url: str = Field(default="", max_length=300)
     web_search_model: str = Field(default="", max_length=120)
@@ -351,14 +356,44 @@ def _merge_results(first, second, limit=4):
     return merged[:limit]
 
 
-async def call_provider(provider, settings, api_key, system_prompt, messages, tools):
-    body = provider.build_body(settings["llm_model"], system_prompt, messages, tools, settings["max_tokens"], settings["temperature"])
+# A Lambda desiste do gateway em request_timeout_seconds (4 s no config.json).
+# Novas tentativas por limite de uso só acontecem se ainda couberem nesse tempo.
+REQUEST_BUDGET_SECONDS = float(os.getenv("REQUEST_BUDGET_SECONDS", "3.6"))
+MAX_RATE_LIMIT_WAIT_SECONDS = 1.0
+
+
+def rate_limit_wait(response):
+    """Segundos que o provedor pediu para esperar após um 429, ou None.
+
+    Groq diz no corpo ("Please try again in 615ms" / "in 1.2s"); outros usam o
+    cabeçalho Retry-After em segundos."""
+    match = re.search(r"try again in ([\d.]+)\s*(ms|s)\b", response.text or "")
+    if match:
+        value = float(match.group(1))
+        return value / 1000 if match.group(2) == "ms" else value
     try:
-        async with httpx.AsyncClient(timeout=settings["timeout_seconds"]) as client:
+        return float(response.headers.get("retry-after", ""))
+    except ValueError:
+        return None
+
+
+def time_left(settings):
+    return settings.get("_deadline", float("inf")) - time.monotonic()
+
+
+async def _post_llm(provider, settings, api_key, body):
+    """Uma chamada ao provedor. Devolve a resposta ou levanta HTTPException;
+    um 429 volta como resposta para quem chamou decidir o que fazer."""
+    timeout = max(0.5, min(settings["timeout_seconds"], time_left(settings)))
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(settings["llm_url"], headers=provider.headers(api_key), json=body)
+        if response.status_code == 429:
+            return response
         response.raise_for_status()
+        return response
     except httpx.TimeoutException as exc:
-        logger.warning("llm request timed out: url=%s timeout=%s", settings["llm_url"], settings["timeout_seconds"])
+        logger.warning("llm request timed out: url=%s timeout=%s", settings["llm_url"], timeout)
         raise HTTPException(504, "LLM request timed out") from exc
     except httpx.HTTPStatusError as exc:
         # Sem isso, o log só mostrava "502 Bad Gateway" na linha de acesso do
@@ -368,6 +403,29 @@ async def call_provider(provider, settings, api_key, system_prompt, messages, to
     except httpx.HTTPError as exc:
         logger.warning("llm request failed: %s", exc)
         raise HTTPException(502, "LLM request failed") from exc
+
+
+async def call_provider(provider, settings, api_key, system_prompt, messages, tools):
+    model = settings["llm_model"]
+    body = provider.build_body(model, system_prompt, messages, tools, settings["max_tokens"], settings["temperature"])
+    response = await _post_llm(provider, settings, api_key, body)
+    if response.status_code == 429:
+        # Limite de uso por minuto. 1) Se o provedor pede menos de 1 s e isso
+        # cabe no tempo da Lambda, espera e tenta de novo o mesmo modelo.
+        # 2) Senão (ou se de novo 429), tenta o modelo reserva, que tem limite
+        # próprio. 3) Sem saída: 429 para a Lambda falar "limite de uso".
+        wait = rate_limit_wait(response)
+        logger.warning("llm rate limited: model=%s wait=%s body=%s", model, wait, response.text[:300])
+        if wait is not None and wait <= MAX_RATE_LIMIT_WAIT_SECONDS and time_left(settings) > wait + 1.5:
+            await asyncio.sleep(wait)
+            response = await _post_llm(provider, settings, api_key, body)
+        fallback = settings.get("llm_fallback_model") or ""
+        if response.status_code == 429 and fallback and fallback != model and time_left(settings) > 1.0:
+            logger.warning("llm rate limited again: falling back to model=%s", fallback)
+            body = provider.build_body(fallback, system_prompt, messages, tools, settings["max_tokens"], settings["temperature"])
+            response = await _post_llm(provider, settings, api_key, body)
+        if response.status_code == 429:
+            raise HTTPException(429, "LLM rate limited")
     try:
         parsed_body = response.json()
         turn = provider.parse(parsed_body)
@@ -382,10 +440,14 @@ async def call_provider(provider, settings, api_key, system_prompt, messages, to
     return turn
 
 
-async def chat_via_policy(provider, settings, api_key, system_prompt, messages, query):
-    """Sem tool calling: a mesma política de regex da Lambda decide se busca."""
-    if needs_web_search(query):
-        context = format_search_results(await run_web_search(settings, query))
+async def chat_via_policy(provider, settings, api_key, system_prompt, messages, query, recent_questions=()):
+    """Sem tool calling: a mesma política de regex da Lambda decide se busca,
+    considerando as perguntas recentes para acompanhamentos ("quando foi esse jogo")."""
+    should_search, search_text = plan_search(query, list(recent_questions))
+    if should_search:
+        if search_text != query:
+            logger.info("follow-up search: question=%s search=%s", query, search_text)
+        context = format_search_results(await run_web_search(settings, search_text))
         if not context:
             # Falha segura: não deixa o modelo responder com conhecimento velho
             # quando a pergunta claramente depende de dado atual.
@@ -470,7 +532,7 @@ def update_settings(payload: SettingsUpdate, x_admin_token: str | None = Header(
 @app.post("/v1/chat")
 async def chat(payload: ChatRequest, x_gateway_token: str | None = Header(default=None)):
     require_gateway(x_gateway_token)
-    settings = runtime_settings()
+    settings = {**runtime_settings(), "_deadline": time.monotonic() + REQUEST_BUDGET_SECONDS}
     provider = get_provider(settings["llm_provider"])
     api_key = encrypted_api_key()
     if not api_key:
@@ -478,11 +540,16 @@ async def chat(payload: ChatRequest, x_gateway_token: str | None = Header(defaul
 
     with closing(connect()) as conn:
         rows = conn.execute(
-            "select role, content from messages where conversation_id=? order by created desc limit ?",
+            "select role, content, created from messages where conversation_id=? order by created desc limit ?",
             (payload.conversation_id, settings["max_messages"]),
         ).fetchall()
-    history = [{"role": role, "content": content} for role, content in reversed(rows)]
+    history = [{"role": role, "content": content} for role, content, _ in reversed(rows)]
     messages = history + [{"role": "user", "content": payload.message}]
+    # Perguntas recentes do usuário, para entender acompanhamentos como "quando
+    # foi esse jogo". Só dos últimos 10 minutos: a memória dura dias, e uma
+    # pergunta de ontem não deve virar o assunto de hoje.
+    recent_cutoff = time.time() - 600
+    recent_questions = [content for role, content, created in reversed(rows) if role == "user" and created >= recent_cutoff]
 
     system_prompt = settings["system_prompt"]
     if payload.voice_rules:
@@ -492,7 +559,7 @@ async def chat(payload: ChatRequest, x_gateway_token: str | None = Header(defaul
     if settings["tool_calling_enabled"]:
         answer = await chat_via_tools(provider, settings, api_key, system_prompt, messages)
     else:
-        answer = await chat_via_policy(provider, settings, api_key, system_prompt, messages, payload.message)
+        answer = await chat_via_policy(provider, settings, api_key, system_prompt, messages, payload.message, recent_questions)
 
     with closing(connect()) as conn:
         now = time.time()

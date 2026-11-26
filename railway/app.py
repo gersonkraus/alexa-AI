@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -7,6 +8,7 @@ import sqlite3
 import time
 from contextlib import closing
 from datetime import datetime, timedelta
+from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -16,7 +18,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from policy import is_news_query, needs_web_search, search_query
+from policy import is_news_query, is_result_query, needs_web_search, search_query
 from providers import get_provider
 
 logger = logging.getLogger("gateway")
@@ -176,16 +178,27 @@ def encrypted_web_search_key():
     return os.getenv("WEB_SEARCH_KEY", "")
 
 
-def format_search_results(results, max_chars=4200):
+def published_date(item):
+    """Data de publicação em dd/mm/aaaa, ou "" quando a fonte não informa
+    (a API do Ollama nunca informa; o 9router informa em "published_at")."""
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})", item.get("published_at") or "")
+    return f"{match.group(3)}/{match.group(2)}/{match.group(1)}" if match else ""
+
+
+def format_search_results(results, max_chars=4200, max_items=4):
     chunks = []
-    for item in (results or [])[:4]:
+    for item in (results or [])[:max_items]:
         title = (item.get("title") or "").strip()
         url = (item.get("url") or "").strip()
         # Ollama devolve o texto em "content"; o 9router (Brave e outros) devolve
         # "content": null e o texto em "snippet", às vezes com tags <strong>.
         content = re.sub(r"<[^>]+>", "", item.get("content") or item.get("snippet") or "").strip()[:800]
         if content:
-            chunks.append(f"Fonte: {title}. {content} URL: {url}")
+            # Sem a data, o modelo apresentava um placar de outubro como o do
+            # "último jogo" (caso real: 3 a 1 no Grêmio em vez do 1 a 1 recente).
+            date = published_date(item)
+            published = f" Publicado em {date}." if date else ""
+            chunks.append(f"Fonte: {title}.{published} {content} URL: {url}")
     return "\n".join(chunks)[:max_chars]
 
 
@@ -203,6 +216,9 @@ def search_instructions(now, timezone, context):
             f"Se a pergunta mencionar \"amanhã\", a data é {tomorrow} — use esse valor exato, não calcule por conta própria. "
             "Use somente fatos escritos nas fontes abaixo e não acrescente detalhes que não estejam nelas, "
             "nem mesmo para completar uma frase. Não transforme evento futuro em acontecimento passado. "
+            "Quando a fonte trouxer a data de publicação, use-a: não apresente como atual ou como o mais recente "
+            "um placar, resultado ou fato de uma fonte antiga. Se só houver fontes antigas para algo que muda, "
+            "diga que não encontrou a informação mais recente. "
             "Para notícias, dê no máximo três, do Brasil de preferência, com uma única frase curta para cada, "
             "em fala corrida e sem numerar. Não repita a data nem cite o veículo em cada notícia; se precisar situar, "
             "diga uma vez no começo, por exemplo: \"As principais de hoje são...\". "
@@ -229,17 +245,43 @@ async def run_web_search(settings, query):
             body[field] = settings[setting]
     # "search_type" é campo do 9router; só faz sentido quando há um provedor
     # escolhido ("model"), porque a API do Ollama não conhece esse campo.
-    if news and settings.get("web_search_model"):
+    has_search_type = bool(settings.get("web_search_model"))
+    if news and has_search_type:
         body["search_type"] = "news"
+    if not news and has_search_type and is_result_query(query):
+        # Placar: nem a busca comum nem a de notícias acha sempre. Roda as duas
+        # em paralelo (a latência é a da mais lenta, não a soma) e intercala.
+        logger.info("web search query=%s mode=web+news", query)
+        web, news_results = await asyncio.gather(
+            _post_search(search_url, search_key, body, settings),
+            _post_search(search_url, search_key, {**body, "search_type": "news"}, settings),
+        )
+        return _merge_results(news_results, web)
     logger.info("web search query=%s news=%s", query, news)
+    return await _post_search(search_url, search_key, body, settings)
+
+
+async def _post_search(search_url, search_key, body, settings):
     try:
         async with httpx.AsyncClient(timeout=settings["timeout_seconds"]) as client:
             response = await client.post(search_url, headers={"Authorization": f"Bearer {search_key}"}, json=body)
         response.raise_for_status()
         return response.json().get("results", []) or []
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("web search failed query=%s error=%s", query, exc)
+        logger.warning("web search failed query=%s error=%s", body.get("query"), exc)
         return []
+
+
+def _merge_results(first, second, limit=4):
+    """Intercala duas listas de resultados sem repetir URL, até `limit` itens."""
+    merged, seen = [], set()
+    for pair in zip_longest(first, second):
+        for item in pair:
+            url = (item or {}).get("url")
+            if item and url not in seen:
+                seen.add(url)
+                merged.append(item)
+    return merged[:limit]
 
 
 async def call_provider(provider, settings, api_key, system_prompt, messages, tools):

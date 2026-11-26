@@ -40,3 +40,13 @@ def test_is_news_query():
     assert is_news_query("as notícias de hoje")
     assert is_news_query("novidades sobre o iPhone")
     assert not is_news_query("o preço do dólar")
+
+
+def test_is_result_query():
+    from llm_intent.policy import is_result_query
+    assert is_result_query("o resultado do último jogo do flamengo")
+    assert is_result_query("quanto foi o jogo do Corinthians")
+    assert is_result_query("o placar de Palmeiras e Flamengo")
+    assert is_result_query("quem venceu a partida")
+    assert not is_result_query("a cotação do dólar hoje")
+    assert not is_result_query("as notícias de hoje")

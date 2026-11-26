@@ -232,6 +232,31 @@ def test_web_search_strips_search_command_and_uses_news_search():
     assert calls[1]["query"] == "as notícias de hoje Brasil" and calls[1]["search_type"] == "news"
     assert calls[2]["query"] == "notícias do Brasil"
 
+def test_format_search_results_includes_publication_date():
+    results = [{"title": "ESPN", "url": "http://a", "snippet": "vitória por 3 a 1", "published_at": "2026-10-15T00:27:33"},
+               {"title": "Placar", "url": "http://b", "snippet": "últimos jogos"}]
+    text = gateway_app.format_search_results(results)
+    assert "Fonte: ESPN. Publicado em 15/10/2026. vitória por 3 a 1 URL: http://a" in text
+    assert "Fonte: Placar. últimos jogos URL: http://b" in text
+
+def test_result_query_runs_web_and_news_search_and_merges_without_duplicates():
+    settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1,
+                "web_search_model": "brave-search", "web_search_country": "BR", "web_search_language": "pt-br"}
+    bodies = []
+
+    async def fake_post(url, key, body, s):
+        bodies.append(body)
+        if body.get("search_type") == "news":
+            return [{"url": "http://n1"}, {"url": "http://shared"}, {"url": "http://n3"}]
+        return [{"url": "http://w1"}, {"url": "http://shared"}]
+
+    import asyncio
+    with patch("app.encrypted_web_search_key", return_value="k"), patch("app._post_search", new=fake_post):
+        results = asyncio.run(gateway_app.run_web_search(settings, "pesquise o resultado do último jogo do flamengo"))
+    assert sorted(b.get("search_type", "web") for b in bodies) == ["news", "web"]
+    assert all(b["query"] == "o resultado do último jogo do flamengo" for b in bodies)
+    assert [r["url"] for r in results] == ["http://n1", "http://w1", "http://shared", "http://n3"]
+
 def test_web_search_without_provider_model_never_sends_search_type():
     # API do Ollama: não conhece "search_type" nem precisa do "Brasil" extra.
     settings = {**gateway_app.DEFAULTS, "web_search_url": "http://search", "timeout_seconds": 1}

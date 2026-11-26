@@ -98,3 +98,15 @@ def is_news_query(text: str) -> bool:
     """Pedidos de notícias usam a busca de notícias, que traz matérias datadas
     em vez de páginas de capa com manchetes do mundo inteiro misturadas."""
     return bool(NEWS_WORDS.search(normalize(text)))
+
+
+RESULT_WORDS = re.compile(
+    r"\b(placar|resultado|quanto foi|quanto ficou|ganhou|venceu|empatou|perdeu|ultimo jogo|jogo de ontem|partida)\b"
+)
+
+
+def is_result_query(text: str) -> bool:
+    """Placares e resultados: as páginas de tabela que a busca comum traz
+    costumam ter só a descrição genérica no trecho, sem o placar; matérias
+    do jogo (busca de notícias) têm o placar, mas nem sempre aparecem."""
+    return bool(RESULT_WORDS.search(normalize(text)))
